@@ -31,13 +31,14 @@ Add future toolkits as sibling directories, e.g. `kits/node-tools/` with
 Run commands from this directory.
 
 ```sh
-# Normal sandboxes, no kits (same as before)
-sbx create --name work opencode ./workspace
-sbx create --name work claude ./workspace
+# Normal sandboxes, no kits. --name is optional: sbx derives
+# <agent>-<workspace> (opencode-workspace, claude-workspace, ...).
+sbx create opencode ./workspace
+sbx create claude ./workspace
 
 # Sandbox with the Blood toolchain
-sbx create --name blood-work --kit ./kits/blood opencode ./workspace
-sbx create --name blood-work --kit ./kits/blood claude ./workspace
+sbx create --name blood-opencode --kit ./kits/blood opencode ./workspace
+sbx create --name blood-claude --kit ./kits/blood claude ./workspace
 
 # Add the kit to an existing sandbox (interactive: approve the added egress grants)
 sbx kit add harsh-dev ./kits/blood
@@ -48,11 +49,16 @@ sbx env run --env-arg agent=claude
 sbx env exec -- blood --version
 ```
 
+`--name` is optional everywhere: pass it to pick a stable name, to keep two
+sandboxes for the same agent and workspace, or to reattach with
+`sbx run --name <name> ...`. `sbx run` creates the sandbox if needed and
+attaches; `sbx create` only creates it.
+
 Verify a composed sandbox:
 
 ```sh
-sbx exec blood-work -- sh -c 'blood --version && clang --version | head -1'
-sbx exec blood-work -- sh -c 'cd /home/agent && blood new app && cd app && blood test'
+sbx exec blood-opencode -- sh -c 'blood --version && clang --version | head -1'
+sbx exec blood-opencode -- sh -c 'cd /home/agent && blood new app && cd app && blood test'
 ```
 
 The first create of a sandbox with the kit takes roughly 1–2 minutes because
