@@ -1,0 +1,3 @@
+# Sandbox workspace contents are local working files, not repository files.
+workspace/*
+!workspace/.gitkeep

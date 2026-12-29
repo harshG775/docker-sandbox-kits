@@ -1,0 +1,32 @@
+# Declarative project environment for `sbx env` (experimental).
+#
+#   sbx env plan                          # preview
+#   sbx env run                           # opencode + ./workspace + blood kit
+#   sbx env run --env-arg agent=claude    # same, with claude
+#   sbx env exec -- blood --version
+#
+# `agent` selects the built-in workload. The kit at ./kits/blood is rebuilt
+# from source when its files change and cached in the shared kit builder.
+schemaVersion: "1"
+
+args:
+  agent:
+    description: Built-in agent workload (opencode, claude, codex, shell, ...)
+    default: opencode
+  bloodVersion:
+    description: Blood release installed by the blood kit
+    default: "0.0.26"
+    pattern: '^[0-9]+\.[0-9]+\.[0-9]+$'
+  contextDelivery:
+    description: How agents receive the kit's Blood guidance
+    default: progressive
+    enum: [progressive, inline]
+
+kits:
+  - source: ./kits/blood
+    args:
+      version: ${{ env.args.bloodVersion }}
+      context_delivery: ${{ env.args.contextDelivery }}
+
+agent: ${{ env.args.agent }}
+workspace: ./workspace

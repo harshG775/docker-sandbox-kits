@@ -1,0 +1,126 @@
+# syntax=docker/sandbox-kit:3
+# Reusable Blood mixin. It supplies the Blood language toolchain (compiler,
+# precompiled std-store and the bundled agent skill) to any Linux agent
+# workload, and installs the Clang/lld it needs inside the workload itself.
+#
+# Compose it at create time (from the repository root):
+#   sbx create --name my-dev --kit ./kits/blood opencode ./workspace
+#   sbx create --name my-dev --kit ./kits/blood claude   ./workspace
+# Or add it to an existing sandbox interactively:
+#   sbx kit add my-existing-sandbox ./kits/blood
+schemaVersion: "3"
+kind: mixin
+displayName: Blood toolchain
+description: >-
+  Blood compiler, precompiled std-store and bundled agent skill, plus the
+  Clang and lld toolchain Blood needs. Blood is staged in the image overlay;
+  clang/lld are installed once at create with the workload's own apt so they
+  link against that workload's libc.
+sourceUrl: https://github.com/anomalyco/blood
+licenses: [MIT]
+
+args:
+  context_delivery:
+    default: progressive
+    enum: [progressive, inline]
+    description: How the agent reads this Kit's guidance
+  version:
+    default: "0.0.26"
+    pattern: '^[0-9]+\.[0-9]+\.[0-9]+$'
+    description: Blood release to install (https://github.com/anomalyco/blood/releases)
+    buildArg: BLOOD_VERSION
+
+provides:
+  - "blood@${{ kit.args.version }}"
+
+# No requires: clang is installed by the lifecycle hook below, so the mixin
+# does not depend on how the workload packages its toolchain. It does need an
+# apt-based (Debian/Ubuntu) workload; the hook fails with a clear message
+# otherwise.
+capabilities:
+  - type: com.docker.sandbox/network-policy@1
+    config:
+      install:
+        allow:
+          # Mirrors the install hook's apt-get update/install may reach.
+          - deb.debian.org
+          - security.debian.org
+          - archive.ubuntu.com
+          - security.ubuntu.com
+          - ports.ubuntu.com
+          - dhi.io
+      runtime:
+        allow:
+          # Egress for `blood pkg add/fetch/lock` (.Blood packages are fetched
+          # from the Blood repository at the compiler's release tag),
+          # `blood toolchain install`, and `blood update`.
+          - github.com
+          - api.github.com
+          - codeload.github.com
+          - "*.githubusercontent.com"
+
+  # clang and lld are Debian/Ubuntu packages whose binaries link against the
+  # workload's own libc and headers, so they cannot travel in an overlay built
+  # on another base. Install them once at create, in the workload, as root.
+  - type: com.docker.sandbox/lifecycle@1
+    config:
+      install:
+        - description: Install Clang and lld for Blood
+          user: "0"
+          env: [HTTP_PROXY, HTTPS_PROXY, NO_PROXY, http_proxy, https_proxy, no_proxy]
+          command: |
+            set -eu
+            if ! command -v apt-get >/dev/null 2>&1; then
+              echo "blood: installing clang/lld needs apt-get (a Debian or Ubuntu workload)" >&2
+              exit 1
+            fi
+            export DEBIAN_FRONTEND=noninteractive
+            # Prefer fresh indexes but keep going if a mirror is unreachable:
+            # DHI-style images already ship usable apt lists (and their own
+            # dhi.io mirror).
+            apt-get update -o Acquire::Retries=2 || true
+            apt-get install -y --no-install-recommends clang lld
+            clang --version | head -n 1
+
+  # Blood's release archive carries its agent skill in share/skill; the
+  # overlay lands it at /opt/blood/share/skill. Agents that declare a skills
+  # destination receive it as the bundled skill `blood`; agents without one
+  # still get the pointer in the context below. Optional, so composing with a
+  # workload that exposes no skills directory never fails resolution.
+  - type: com.docker.sandbox/agent-skill@1
+    name: Blood language
+    optional: true
+    config:
+      path: /opt/blood/share/skill
+      name: blood
+
+  # @1 and @2 share one body. Runtime policy selects the version it supports;
+  # both are optional so either may be skipped without skipping the rest.
+  - type: com.docker.sandbox/agent-context@1
+    optional: true
+    config: &agent-context
+      content: |
+        ## Blood
+
+        The Blood compiler (`blood`, v${{ kit.args.version }}) is installed at
+        `/opt/blood` with its precompiled standard store beside it, and
+        `blood` is on `PATH`. Clang and lld are installed for it. Blood
+        targets Linux only, so run it inside this sandbox, not on the host.
+
+        The full Blood skill is at `/opt/blood/share/skill/SKILL.md`, with
+        `references/` and `examples/` beside it; agents with a skills
+        directory also receive it as the bundled skill `blood`. On-demand
+        guides: `blood guide <topic>` (`blood guide --help` lists topics).
+
+        Inner loop: `blood new app && cd app && blood test`; edit and re-run
+        `blood test` while iterating (skip `check`/`lint` until the end).
+        Before finishing run `blood check` and `blood lint`, and `blood build`
+        when the task ships a binary. Blood is pre-alpha: its crypto and TLS
+        packages are unaudited. `.Blood` dependencies (`blood pkg add <name>`)
+        are fetched from GitHub, which this sandbox allows.
+
+  - type: com.docker.sandbox/agent-context@2
+    optional: true
+    config:
+      <<: *agent-context
+      delivery: ${{ kit.args.context_delivery }}
